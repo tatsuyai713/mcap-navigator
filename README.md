@@ -39,6 +39,24 @@ git submodule update --init --recursive
 
 アプリは `127.0.0.1:43100` を内部で使用します。Ubuntu の `.desktop` ファイルは `${XDG_DATA_HOME:-$HOME/.local/share}/applications/` に登録されます。Ubuntu でリポジトリを移動した場合や、どちらの OS でもアプリを更新する場合は、インストーラーを再実行してください。
 
+### クラウドの MCAP を開く
+
+1. [rclone](https://rclone.org/install/) をインストールし、`rclone config` で接続先を登録します。例として AWS S3 は `s3`、Google Drive は `drive`、Azure Blob は `azureblob` を選択します。S3 互換サービスは提供元に合わせてエンドポイントを設定します。
+2. `rclone lsf aws:my-bucket/recordings` などで一覧を確認します。対象の一覧取得と読み取りを許可してください。
+3. `~/.config/mcap-navigator/sources.json` に、表示名と登録済みの接続先を記載します。以下は記入例です。使用する接続先だけを記載し、認証情報は rclone で管理します。
+
+```json
+{
+  "S3": "aws:my-bucket/recordings",
+  "Google Drive": "drive:recordings",
+  "Azure Blob": "azure:my-container/recordings"
+}
+```
+
+再起動後、デスクトップ版では **Cloud storage**、Web 版では左ペインの **Storage** から選択します。デスクトップ版でローカルフォルダに戻るには **File → Open MCAP Folder…** を使います。接続先の変更時は画面を再読み込みします。
+
+ファイル一覧は指定先以下を再帰的に取得するので、記録のあるフォルダに絞ってください。再生時は必要な範囲を読み取ります。`MCAP_SOURCES_FILE` で設定ファイル、`MCAP_RCLONE` で実行ファイルを指定できます。アプリから起動する rclone は対話式パスワード入力に対応していません。
+
 ### Web 版のクイックスタート
 
 1. サブモジュールを含めて取得
@@ -179,6 +197,20 @@ The initial picker opens in your home folder. To switch folders, use **File → 
 ```
 
 The app uses `127.0.0.1:43100` internally. On Ubuntu, the installer registers the `.desktop` entry under `${XDG_DATA_HOME:-$HOME/.local/share}/applications/`. Run the installer again to update the app on either platform or after moving the repository on Ubuntu.
+
+### Cloud recordings
+
+Install [rclone](https://rclone.org/install/) and create a remote with `rclone config`. Use the provider for AWS S3, S3-compatible storage, Google Drive or Azure Blob. Check list and read access, e.g. `rclone lsf aws:my-bucket/recordings`. Create `~/.config/mcap-navigator/sources.json` with display labels and your configured remote paths. Keep credentials in rclone.
+
+```json
+{
+  "S3": "aws:my-bucket/recordings",
+  "Google Drive": "drive:recordings",
+  "Azure Blob": "azure:my-container/recordings"
+}
+```
+
+Restart and select **Cloud storage** on desktop or use **Storage** in the sidebar. Switching sources reloads the viewer. Choose **File → Open MCAP Folder…** to return to a local folder on desktop. Scope each remote to a recordings folder because listing is recursive. Playback reads byte ranges. Override the config path with `MCAP_SOURCES_FILE` and the rclone executable with `MCAP_RCLONE`. Use non-interactive authentication.
 
 ### Web quick start
 

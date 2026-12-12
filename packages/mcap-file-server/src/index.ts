@@ -15,8 +15,8 @@ const fallbackRoot =
 const rootDir = path.resolve(envRoot ?? fallbackRoot);
 const port = Number(process.env.PORT ?? 3100);
 
-const app = createMcapServer(() => rootDir, { allowCrossOrigin: true });
-app.listen(port, () => {
+const app = createMcapServer(() => rootDir);
+app.listen(port, "127.0.0.1", () => {
   const relRoot = path.relative(process.cwd(), rootDir).split(path.sep).join("/");
   console.log(`[mcap-file-server] listening on http://localhost:${port}`);
   console.log(`[mcap-file-server] MCAP root: ${relRoot || "."}`);

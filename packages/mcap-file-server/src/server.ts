@@ -1,206 +1,158 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import cors from "cors";
 import express from "express";
-import { createReadStream, existsSync, type Dirent, type Stats } from "fs";
-import fs from "fs/promises";
-import path from "path";
-
-function resolveWithinRoot(rootDir: string, relPath: string) {
-  const cleaned = relPath.replace(/^\/+/, "");
-  const resolved = path.resolve(rootDir, cleaned);
-  const relative = path.relative(rootDir, resolved);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error("Path escape detected");
-  }
-  return resolved;
-}
+import fs from "node:fs/promises";
+import path from "node:path";
+import { listRecordings, readSources, streamRecording } from "./cloud.js";
 
 type TreeNode = {
   name: string;
   path: string;
   type: "folder" | "file";
   children?: TreeNode[];
+  recording?: string;
 };
 
-async function buildTree(dir: string, relBase: string): Promise<TreeNode[]> {
-  let entries: Dirent[] = [];
-  try {
-    entries = await fs.readdir(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-
-  const folders: TreeNode[] = [];
-  const files: TreeNode[] = [];
-  const fileNames = new Set(
-    entries.filter((entry) => entry.isFile()).map((entry) => entry.name.toLowerCase()),
-  );
-
-  for (const entry of entries) {
+async function localFiles(dir: string, prefix = "", files = new Map<string, number>()) {
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
     if (entry.name.startsWith(".")) continue;
-
-    const entryRel = relBase ? path.posix.join(relBase, entry.name) : entry.name;
-    const entryAbs = path.resolve(dir, entry.name);
-
+    const name = prefix + entry.name;
     if (entry.isDirectory()) {
-      const children = await buildTree(entryAbs, entryRel);
-      if (children.length > 0) {
-        folders.push({
-          name: entry.name,
-          path: entryRel,
-          type: "folder",
-          children,
-        });
-      }
-      continue;
-    }
-
-    if (entry.isFile()) {
-      const lowerName = entry.name.toLowerCase();
-      if (lowerName.endsWith(".mcap")) {
-        files.push({
-          name: entry.name,
-          path: entryRel,
-          type: "file",
-        });
-        continue;
-      }
-
-      const mcapMarker = ".mcap.";
-      const markerIndex = lowerName.indexOf(mcapMarker);
-      if (markerIndex !== -1) {
-        const baseLower = lowerName.slice(0, markerIndex + ".mcap".length);
-        if (fileNames.has(baseLower)) {
-          files.push({
-            name: entry.name,
-            path: entryRel,
-            type: "file",
-          });
-        }
-      }
+      await localFiles(path.join(dir, entry.name), name + "/", files);
+    } else if (entry.isFile() && /\.mcap(?:\.|$)/i.test(entry.name)) {
+      files.set(name, 0);
     }
   }
-
-  folders.sort((a, b) => a.name.localeCompare(b.name));
-  files.sort((a, b) => a.name.localeCompare(b.name));
-
-  return [...folders, ...files];
+  return files;
 }
 
-async function sendMcapFile(
-  req: express.Request,
-  res: express.Response,
-  rootDir: string,
-  relPath: string,
-) {
-  if (!relPath) {
-    res.status(400).json({ error: "path is required" });
-    return;
+function tree(name: string, files: Map<string, number>) {
+  const root: TreeNode = { name, path: "", type: "folder", children: [] };
+  const folders = new Map([["", root]]);
+  const recordings = new Map<string, string>();
+  for (const file of files.keys()) {
+    if (/\.mcap$/i.test(file)) recordings.set(file.toLowerCase(), file);
   }
-
-  let filePath = "";
-  try {
-    filePath = resolveWithinRoot(rootDir, relPath);
-  } catch {
-    res.status(400).json({ error: "invalid path" });
-    return;
-  }
-
-  let stat: Stats;
-  try {
-    stat = await fs.stat(filePath);
-    if (!stat.isFile()) {
-      res.status(404).json({ error: "not a file" });
-      return;
+  for (const file of files.keys()) {
+    const parts = file.split("/");
+    const base = parts.pop()!;
+    const target = /\.mcap$/i.test(base) ? file : file.replace(/(\.mcap)\.[^/]*$/i, "$1");
+    const recording = files.has(target) ? target : recordings.get(target.toLowerCase());
+    if (!recording) continue;
+    let parent = root;
+    for (const part of parts) {
+      const key = parent.path ? parent.path + "/" + part : part;
+      let folder = folders.get(key);
+      if (!folder) {
+        folder = { name: part, path: key, type: "folder", children: [] };
+        parent.children!.push(folder);
+        folders.set(key, folder);
+      }
+      parent = folder;
     }
-  } catch {
-    res.status(404).json({ error: "not found" });
-    return;
+    parent.children!.push({ name: base, path: file, type: "file", recording });
   }
-
-  res.setHeader(
-    "Access-Control-Expose-Headers",
-    "Accept-Ranges, Content-Length, Content-Range, ETag, Last-Modified",
-  );
-  res.setHeader("Accept-Ranges", "bytes");
-  res.type("application/octet-stream");
-
-  const size = stat.size;
-  const rangeHeader = req.headers.range;
-  if (rangeHeader) {
-    const match = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader);
-    if (!match) {
-      res.status(416).setHeader("Content-Range", `bytes */${size}`).end();
-      return;
-    }
-    const start = Number(match[1]);
-    const end = match[2] ? Number(match[2]) : size - 1;
-    if (Number.isNaN(start) || Number.isNaN(end) || start > end || end >= size) {
-      res.status(416).setHeader("Content-Range", `bytes */${size}`).end();
-      return;
-    }
-    res.status(206);
-    res.setHeader("Content-Range", `bytes ${start}-${end}/${size}`);
-    res.setHeader("Content-Length", String(end - start + 1));
-    if (req.method === "HEAD") {
-      res.end();
-      return;
-    }
-    createReadStream(filePath, { start, end }).pipe(res);
-    return;
+  for (const folder of folders.values()) {
+    folder.children!.sort((a, b) => b.type.localeCompare(a.type) || a.name.localeCompare(b.name));
   }
-
-  res.setHeader("Content-Length", String(size));
-  if (req.method === "HEAD") {
-    res.end();
-    return;
-  }
-  createReadStream(filePath).pipe(res);
+  return root;
 }
 
 export function createMcapServer(
-  getRootDir: () => string,
-  { allowCrossOrigin = false, webRoot }: { allowCrossOrigin?: boolean; webRoot?: string } = {},
+  getRootDir: () => string | undefined,
+  { webRoot, sources = readSources() }: { webRoot?: string; sources?: Map<string, string> } = {},
 ) {
   const app = express();
-  if (allowCrossOrigin) {
-    app.use(cors());
-  }
+  const catalogs = new Map<string, Map<string, number>>();
+  app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  app.get("/api/config", (_req, res) =>
+    res.json({ rootDir: getRootDir(), sources: [...sources.keys()] }),
+  );
 
-  app.get("/api/health", (_req, res) => {
-    res.json({ ok: true });
+  app.get("/api/tree", async (req, res) => {
+    const source = String(req.query.source ?? "");
+    try {
+      if (source) {
+        const remote = sources.get(source);
+        if (!remote) return res.sendStatus(404);
+        const files = await listRecordings(remote);
+        catalogs.set(source, files);
+        return res.json(tree(source, files));
+      }
+      const root = getRootDir();
+      if (!root) return res.json(tree("Open a local folder from File", new Map()));
+      return res.json(tree(path.basename(root) || root, await localFiles(root)));
+    } catch {
+      return res
+        .status(502)
+        .json({
+          error: source
+            ? "Cannot list storage. Check rclone, the remote path and read permissions."
+            : "Cannot read the local folder. Check the path and permissions.",
+        });
+    }
   });
 
-  app.get("/api/config", (_req, res) => {
-    res.json({
-      rootDir: getRootDir(),
-    });
+  app.get(["/api/file/*", "/api/file"], async (req, res) => {
+    const name = req.params[0] ?? req.query.path;
+    if (
+      typeof name !== "string" ||
+      !/\.mcap$/i.test(name) ||
+      name.split("/").some((part) => !part || part.startsWith("."))
+    ) {
+      return res.sendStatus(400);
+    }
+    const source = String(req.query.source ?? "");
+    if (!source) {
+      try {
+        const directory = getRootDir();
+        if (!directory) return res.sendStatus(404);
+        const root = await fs.realpath(directory);
+        const file = path.resolve(root, name);
+        if (
+          (await fs.realpath(file)) !== file ||
+          !file.startsWith(path.join(root, path.sep)) ||
+          !(await fs.stat(file)).isFile()
+        ) {
+          return res.sendStatus(404);
+        }
+        return res.sendFile(file, { dotfiles: "allow" }, (error) => {
+          if (!error || res.destroyed) return;
+          if (res.headersSent) {
+            res.destroy();
+            return;
+          }
+          const status = "statusCode" in error && typeof error.statusCode === "number"
+            ? error.statusCode
+            : 500;
+          res.status(status).end();
+        });
+      } catch {
+        return res.sendStatus(404);
+      }
+    }
+    const remote = sources.get(source);
+    const size = catalogs.get(source)?.get(name);
+    if (!remote || size == undefined) return res.sendStatus(404);
+    const ranges = req.range(size);
+    if (
+      ranges !== undefined &&
+      (typeof ranges === "number" || ranges.type !== "bytes" || ranges.length !== 1)
+    ) {
+      return res.status(416).set("Content-Range", `bytes */${size}`).end();
+    }
+    const { start, end } = ranges?.[0] ?? { start: 0, end: size - 1 };
+    if (ranges) res.status(206).set("Content-Range", `bytes ${start}-${end}/${size}`);
+    const count = end - start + 1;
+    res
+      .type("application/octet-stream")
+      .set("Accept-Ranges", "bytes")
+      .set("Content-Length", String(count));
+    if (req.method === "HEAD" || !count) return res.end();
+    streamRecording(remote, name, start, count, res);
   });
 
-  app.get("/api/tree", async (_req, res) => {
-    const rootDir = getRootDir();
-    const children = await buildTree(rootDir, "");
-    const tree: TreeNode = {
-      name: path.basename(rootDir),
-      path: "",
-      type: "folder",
-      children,
-    };
-    res.json(tree);
-  });
-
-  app.get<{ 0: string }>("/api/file/*", async (req, res) => {
-    const relPath = typeof req.params[0] === "string" ? req.params[0] : "";
-    await sendMcapFile(req, res, getRootDir(), relPath);
-  });
-
-  app.get("/api/file", async (req, res) => {
-    const relPath = typeof req.query.path === "string" ? req.query.path : "";
-    await sendMcapFile(req, res, getRootDir(), relPath);
-  });
-
-  if (webRoot != undefined) {
+  if (webRoot) {
     app.use(
       express.static(webRoot, {
         setHeaders: (response) => {
@@ -210,6 +162,5 @@ export function createMcapServer(
       }),
     );
   }
-
   return app;
 }

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { app, BrowserWindow, dialog, Menu } from "electron";
 
+import { readSources } from "../packages/mcap-file-server/dist/cloud.js";
 import { createMcapServer } from "../packages/mcap-file-server/dist/server.js";
 
 const host = "127.0.0.1";
@@ -39,7 +40,7 @@ async function openFolder() {
       return;
     }
     const folder = await realpath(result.filePaths[0]);
-    if (folder !== rootDir) {
+    if (folder !== rootDir || mainWindow?.webContents.getURL().includes("storage=")) {
       await mainWindow?.loadURL("about:blank");
       rootDir = folder;
       await mainWindow?.loadURL(url);
@@ -55,20 +56,36 @@ function reportError(error) {
 
 async function start() {
   await access(path.join(webRoot, "index.html"));
+  const sources = readSources();
+  const initialURL = new URL(url);
+  if (!requestedRoot && sources.size) {
+    const { response } = await dialog.showMessageBox({
+      message: "Open MCAP recordings",
+      buttons: ["Local folder…", "Cloud storage", "Cancel"],
+      cancelId: 2,
+    });
+    if (response === 2) {
+      app.quit();
+      return;
+    }
+    if (response === 1) {
+      initialURL.searchParams.set("storage", sources.keys().next().value);
+    }
+  }
   if (requestedRoot != undefined) {
     rootDir = await realpath(path.resolve(requestedRoot));
     if (!(await stat(rootDir)).isDirectory()) {
       throw new Error(`Choose a directory containing MCAP recordings.\n${rootDir}`);
     }
-  } else {
+  } else if (!initialURL.search) {
     await openFolder();
   }
-  if (rootDir == undefined) {
+  if (!rootDir && !initialURL.search) {
     app.quit();
     return;
   }
 
-  const serveMcap = createMcapServer(() => rootDir, { webRoot });
+  const serveMcap = createMcapServer(() => rootDir, { webRoot, sources });
   const server = createServer((request, response) => {
     if (request.headers.host !== address) {
       response.writeHead(403).end();
@@ -122,7 +139,7 @@ async function start() {
       { role: "viewMenu" },
     ]),
   );
-  await mainWindow.loadURL(url);
+  await mainWindow.loadURL(initialURL.href);
 }
 
 app.setName("MCAP Navigator");

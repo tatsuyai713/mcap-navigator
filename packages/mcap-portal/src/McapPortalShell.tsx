@@ -6,7 +6,9 @@ import { BuiltinIcon } from "@lichtblick/suite-base/components/BuiltinIcon";
 import { usePlayerSelection } from "@lichtblick/suite-base/context/PlayerSelectionContext";
 import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/useWorkspaceActions";
 
-import { buildFileUrl, fetchTree } from "./mcap/api";
+import { useWorkspaceStore } from "@lichtblick/suite-base/context/Workspace/WorkspaceContext";
+
+import { buildFileUrl, fetchTree, source } from "./mcap/api";
 import { FileTree } from "./mcap/FileTree";
 import type { TreeNode } from "./mcap/types";
 
@@ -19,13 +21,13 @@ const useStyles = makeStyles()((theme) => ({
     color: theme.palette.text.primary,
   },
   sidebar: {
-    background: "#1f1f1f",
-    color: "#f2f2f2",
+    background: theme.palette.background.paper,
+    color: theme.palette.text.primary,
     display: "flex",
     flexDirection: "column",
     gap: 12,
     padding: "12px 10px 14px",
-    borderRight: "1px solid rgba(255, 255, 255, 0.08)",
+    borderRight: `1px solid ${theme.palette.divider}`,
   },
   sidebarHeader: {
     display: "flex",
@@ -39,12 +41,12 @@ const useStyles = makeStyles()((theme) => ({
   },
   subBrand: {
     fontSize: 10,
-    color: "rgba(255, 255, 255, 0.55)",
+    color: theme.palette.text.secondary,
     marginTop: 4,
   },
   ghostButton: {
-    border: "1px solid rgba(255, 255, 255, 0.18)",
-    background: "rgba(255, 255, 255, 0.06)",
+    border: `1px solid ${theme.palette.divider}`,
+    background: theme.palette.background.default,
     color: "inherit",
     padding: "4px 8px",
     borderRadius: 999,
@@ -60,13 +62,13 @@ const useStyles = makeStyles()((theme) => ({
     fontSize: 11,
     textTransform: "uppercase",
     letterSpacing: "0.12em",
-    color: "rgba(255, 255, 255, 0.45)",
+    color: theme.palette.text.secondary,
   },
   selectionPanel: {
-    background: "rgba(255, 255, 255, 0.04)",
+    background: theme.palette.background.default,
     padding: 10,
     borderRadius: 10,
-    border: "1px solid rgba(255, 255, 255, 0.08)",
+    border: `1px solid ${theme.palette.divider}`,
     display: "flex",
     flexDirection: "column",
     gap: 6,
@@ -85,17 +87,21 @@ const useStyles = makeStyles()((theme) => ({
     width: 32,
     height: 32,
     borderRadius: 10,
-    border: "1px solid rgba(255, 255, 255, 0.12)",
-    background: "rgba(0, 0, 0, 0.35)",
+    border: `1px solid ${theme.palette.divider}`,
+    background: theme.palette.background.paper,
     color: "inherit",
     cursor: "pointer",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
+    "&[aria-pressed=true]": {
+      background: theme.palette.action.selected,
+      borderColor: theme.palette.primary.main,
+    },
     transition: "all 0.2s ease",
     "&:hover": {
-      borderColor: "rgba(255, 255, 255, 0.28)",
-      background: "rgba(255, 255, 255, 0.08)",
+      borderColor: theme.palette.action.active,
+      background: theme.palette.action.hover,
     },
   },
   toolIcon: {
@@ -113,18 +119,18 @@ const useStyles = makeStyles()((theme) => ({
     flexDirection: "column",
     gap: 6,
     fontSize: 12,
-    fontFamily: "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
+    fontFamily: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
   },
   errorBanner: {
     fontSize: 11,
-    color: "#f6b3b3",
-    background: "rgba(255, 77, 77, 0.12)",
-    border: "1px solid rgba(255, 77, 77, 0.25)",
+    color: theme.palette.error.main,
+    background: theme.palette.background.paper,
+    border: `1px solid ${theme.palette.error.main}`,
     borderRadius: 8,
     padding: "6px 8px",
   },
   selectionItem: {
-    background: "rgba(0, 0, 0, 0.35)",
+    background: theme.palette.background.paper,
     borderRadius: 8,
     padding: "6px 8px",
     overflow: "hidden",
@@ -133,11 +139,11 @@ const useStyles = makeStyles()((theme) => ({
   },
   hint: {
     fontSize: 12,
-    color: "rgba(255, 255, 255, 0.55)",
+    color: theme.palette.text.secondary,
   },
   empty: {
     fontSize: 12,
-    color: "rgba(255, 255, 255, 0.55)",
+    color: theme.palette.text.secondary,
     padding: "8px 4px",
   },
   viewer: {
@@ -200,26 +206,31 @@ export function McapPortalShell({ children }: Props) {
 
   const selectedPaths = useMemo(() => Array.from(selected).sort(), [selected]);
   const addPanelOpen = Boolean(addPanelAnchorEl);
-  const resolveMcapPath = (path: string) => {
-    const marker = ".mcap.";
-    const index = path.toLowerCase().indexOf(marker);
-    if (index === -1) {
-      return path;
-    }
-    return `${path.slice(0, index + ".mcap".length)}`;
-  };
-  const selectedMcapPaths = useMemo(() => {
-    const resolved = selectedPaths.map(resolveMcapPath);
-    return Array.from(new Set(resolved)).sort();
-  }, [selectedPaths]);
+  const [hasLocal, setHasLocal] = useState(true);
+  const [sources, setSources] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const left = useWorkspaceStore((state) => state.sidebars.left);
+  const right = useWorkspaceStore((state) => state.sidebars.right);
+  useEffect(() => {
+    void fetch("/api/config")
+      .then((response) => response.json())
+      .then((config) => {
+        setHasLocal(Boolean(config.rootDir));
+        setSources(config.sources ?? []);
+      })
+      .catch(() => setLoadError("Cannot load storage configuration."));
+  }, []);
 
   const loadTree = async () => {
+    setLoading(true);
     setLoadError(null);
     try {
       const nextTree = await fetchTree();
       setTree(nextTree);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Load failed");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -228,11 +239,11 @@ export function McapPortalShell({ children }: Props) {
   }, []);
 
   useEffect(() => {
-    if (!selectedMcapPaths.length) {
+    if (!selectedPaths.length) {
       lastSelectionRef.current = "";
       return;
     }
-    const urls = selectedMcapPaths.map((path) => buildFileUrl(path));
+    const urls = selectedPaths.map((path) => buildFileUrl(path));
     const urlParam = urls.join(",");
     if (lastSelectionRef.current === urlParam) {
       return;
@@ -244,14 +255,11 @@ export function McapPortalShell({ children }: Props) {
         url: urlParam,
       },
     });
-  }, [selectSource, selectedMcapPaths]);
+  }, [selectSource, selectedPaths]);
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        ["o", "p", "k"].includes(event.key.toLowerCase())
-      ) {
+      if ((event.ctrlKey || event.metaKey) && ["o", "p", "k"].includes(event.key.toLowerCase())) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -293,24 +301,55 @@ export function McapPortalShell({ children }: Props) {
             <div className={classes.brand}>MCAP Navigator</div>
             <div className={classes.subBrand}>{tree?.name ?? "MCAP root"}</div>
           </div>
-          <button className={classes.ghostButton} onClick={loadTree} type="button">
+          <button
+            className={classes.ghostButton}
+            disabled={loading}
+            onClick={loadTree}
+            type="button"
+          >
             Refresh
           </button>
         </div>
 
         <div>
-          <div className={classes.sectionTitle}>Files</div>
+          {sources.length > 0 || source ? (
+            <select
+              className={classes.ghostButton}
+              aria-label="Storage"
+              value={source}
+              style={{ width: "100%" }}
+              onChange={(event) => {
+                const url = new URL(window.location.href);
+                url.searchParams.delete("ds");
+                if (event.target.value) url.searchParams.set("storage", event.target.value);
+                else url.searchParams.delete("storage");
+                window.location.assign(url);
+              }}
+            >
+              {hasLocal && <option value="">Local folder</option>}
+              {sources.map((label) => (
+                <option key={label} value={label}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className={classes.sectionTitle}>Files</div>
+          )}
         </div>
 
         <div className={classes.treePanel}>
           {tree ? (
-            <FileTree
-              node={tree}
-              expanded={expanded}
-              selected={selected}
-              onToggle={handleToggle}
-              onSelect={handleSelect}
-            />
+            <>
+              {!tree.children?.length && <div className={classes.empty}>No MCAP files found</div>}
+              <FileTree
+                node={tree}
+                expanded={expanded}
+                selected={selected}
+                onToggle={handleToggle}
+                onSelect={handleSelect}
+              />
+            </>
           ) : loadError ? (
             <div className={classes.empty}>{loadError}</div>
           ) : (
@@ -358,7 +397,12 @@ export function McapPortalShell({ children }: Props) {
             </button>
             <button
               className={classes.toolButton}
-              onClick={() => sidebarActions.left.selectItem("panel-settings")}
+              aria-pressed={left.open && left.item === "panel-settings"}
+              onClick={() =>
+                sidebarActions.left.selectItem(
+                  left.open && left.item === "panel-settings" ? undefined : "panel-settings",
+                )
+              }
               type="button"
               aria-label="Panel settings"
               title="Panel settings"
@@ -369,7 +413,12 @@ export function McapPortalShell({ children }: Props) {
             </button>
             <button
               className={classes.toolButton}
-              onClick={() => sidebarActions.left.selectItem("extensions")}
+              aria-pressed={left.open && left.item === "extensions"}
+              onClick={() =>
+                sidebarActions.left.selectItem(
+                  left.open && left.item === "extensions" ? undefined : "extensions",
+                )
+              }
               type="button"
               aria-label="Extensions"
               title="Extensions"
@@ -380,7 +429,12 @@ export function McapPortalShell({ children }: Props) {
             </button>
             <button
               className={classes.toolButton}
-              onClick={() => sidebarActions.left.selectItem("layouts")}
+              aria-pressed={left.open && left.item === "layouts"}
+              onClick={() =>
+                sidebarActions.left.selectItem(
+                  left.open && left.item === "layouts" ? undefined : "layouts",
+                )
+              }
               type="button"
               aria-label="Layouts"
               title="Layouts"
@@ -391,7 +445,12 @@ export function McapPortalShell({ children }: Props) {
             </button>
             <button
               className={classes.toolButton}
-              onClick={() => sidebarActions.left.selectItem("topics")}
+              aria-pressed={left.open && left.item === "topics"}
+              onClick={() =>
+                sidebarActions.left.selectItem(
+                  left.open && left.item === "topics" ? undefined : "topics",
+                )
+              }
               type="button"
               aria-label="Topics"
               title="Topics"
@@ -402,7 +461,12 @@ export function McapPortalShell({ children }: Props) {
             </button>
             <button
               className={classes.toolButton}
-              onClick={() => sidebarActions.left.selectItem("alerts")}
+              aria-pressed={left.open && left.item === "alerts"}
+              onClick={() =>
+                sidebarActions.left.selectItem(
+                  left.open && left.item === "alerts" ? undefined : "alerts",
+                )
+              }
               type="button"
               aria-label="Alerts"
               title="Alerts"
@@ -413,7 +477,12 @@ export function McapPortalShell({ children }: Props) {
             </button>
             <button
               className={classes.toolButton}
-              onClick={() => sidebarActions.right.selectItem("variables")}
+              aria-pressed={right.open && right.item === "variables"}
+              onClick={() =>
+                sidebarActions.right.selectItem(
+                  right.open && right.item === "variables" ? undefined : "variables",
+                )
+              }
               type="button"
               aria-label="Variables"
               title="Variables"
@@ -424,7 +493,12 @@ export function McapPortalShell({ children }: Props) {
             </button>
             <button
               className={classes.toolButton}
-              onClick={() => sidebarActions.right.selectItem("logs-settings")}
+              aria-pressed={right.open && right.item === "logs-settings"}
+              onClick={() =>
+                sidebarActions.right.selectItem(
+                  right.open && right.item === "logs-settings" ? undefined : "logs-settings",
+                )
+              }
               type="button"
               aria-label="Logs"
               title="Logs"
@@ -453,16 +527,16 @@ export function McapPortalShell({ children }: Props) {
           <div>
             <div className={classes.viewerTitle}>Lichtblick</div>
             <div className={classes.viewerSubtitle}>
-              {selectedMcapPaths.length
-                ? `${selectedMcapPaths.length} file(s) loaded`
+              {selectedPaths.length
+                ? `${selectedPaths.length} file(s) selected`
                 : "Waiting for file selection"}
             </div>
           </div>
           <button
             className={classes.ghostButton}
             onClick={() => {
-              if (selectedMcapPaths.length) {
-                const urls = selectedMcapPaths.map((path) => buildFileUrl(path));
+              if (selectedPaths.length) {
+                const urls = selectedPaths.map((path) => buildFileUrl(path));
                 selectSource("remote-file", {
                   type: "connection",
                   params: {

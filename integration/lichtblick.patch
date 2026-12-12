@@ -343,7 +343,7 @@ index 0325d8d00..931d054e8 100644
 +  proxy: [
 +    {
 +      context: ["/api"],
-+      target: "http://localhost:3100",
++      target: "http://127.0.0.1:3100",
 +      changeOrigin: true,
 +    },
 +  ],

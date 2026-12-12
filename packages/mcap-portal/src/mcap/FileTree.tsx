@@ -3,7 +3,7 @@ import { makeStyles } from "tss-react/mui";
 
 import type { TreeNode } from "./types";
 
-const useStyles = makeStyles()(() => ({
+const useStyles = makeStyles()((theme) => ({
   tree: {
     display: "flex",
     flexDirection: "column",
@@ -17,12 +17,12 @@ const useStyles = makeStyles()(() => ({
     transition: "background 0.2s ease",
   },
   rowSelected: {
-    background: "rgba(255, 255, 255, 0.12)",
-    outline: "1px solid rgba(255, 255, 255, 0.25)",
+    background: theme.palette.action.selected,
+    outline: `1px solid ${theme.palette.primary.main}`,
   },
   rowHover: {
     "&:hover": {
-      background: "rgba(255, 255, 255, 0.08)",
+      background: theme.palette.action.hover,
     },
   },
   toggle: {
@@ -60,10 +60,10 @@ const useStyles = makeStyles()(() => ({
     width: 10,
     height: 10,
     borderRadius: 3,
-    background: "rgba(255, 255, 255, 0.6)",
+    background: theme.palette.text.secondary,
   },
   iconFile: {
-    background: "rgba(255, 255, 255, 0.35)",
+    background: theme.palette.action.active,
   },
   name: {
     overflow: "hidden",
@@ -98,7 +98,7 @@ function TreeRow({
   const { classes, cx } = useStyles();
   const isFolder = node.type === "folder";
   const isExpanded = expanded.has(node.path);
-  const isSelected = selected.has(node.path);
+  const isSelected = selected.has(node.recording ?? node.path);
 
   const handleToggle = () => {
     if (isFolder) onToggle(node.path);
@@ -106,7 +106,7 @@ function TreeRow({
 
   const handleSelect = (event: MouseEvent) => {
     if (!isFolder) {
-      onSelect(node.path, event.metaKey || event.ctrlKey);
+      onSelect(node.recording ?? node.path, event.metaKey || event.ctrlKey);
     }
   };
 
