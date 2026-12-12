@@ -15,7 +15,7 @@ const address = `${host}:${port}`;
 const url = `http://${address}/`;
 const webRoot = fileURLToPath(new URL("../web/.webpack-local/", import.meta.url));
 const icon = path.join(webRoot, "apple-touch-icon.png");
-const requestedRoot = process.argv[2];
+const requestedRoot = process.argv[process.defaultApp ? 2 : 1];
 
 let mainWindow;
 let rootDir;
@@ -29,7 +29,7 @@ async function openFolder() {
   try {
     const options = {
       title: "Open MCAP Folder",
-      defaultPath: rootDir,
+      defaultPath: rootDir ?? app.getPath("home"),
       properties: ["openDirectory"],
     };
     const result = mainWindow
@@ -106,6 +106,7 @@ async function start() {
   });
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
+      ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
       {
         label: "File",
         submenu: [
@@ -114,8 +115,7 @@ async function start() {
             accelerator: "CmdOrCtrl+O",
             click: () => void openFolder().catch(reportError),
           },
-          { type: "separator" },
-          { role: "quit" },
+          ...(process.platform === "darwin" ? [] : [{ type: "separator" }, { role: "quit" }]),
         ],
       },
       { role: "editMenu" },
@@ -127,7 +127,7 @@ async function start() {
 
 app.setName("MCAP Navigator");
 if (process.platform === "linux") {
-  app.setDesktopName("mcap-navigator.desktop");
+  app.setDesktopName("io.github.tatsuyai713.mcap-navigator.desktop");
 }
 if (app.requestSingleInstanceLock()) {
   app.on("second-instance", () => mainWindow?.focus());

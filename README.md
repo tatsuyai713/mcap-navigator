@@ -19,22 +19,25 @@
 - Corepack（`package.json` で指定された Yarn を使用）
 - Bash（Ubuntu 24.04 LTS で動作確認）
 
-### Ubuntu のローカルアプリ
+### Ubuntu・macOS のローカルアプリ
 
-Node.js 24 以上と Corepack を用意し、このリポジトリのルートで次を実行してください。インストーラーが依存関係を取得してビルドし、Ubuntu のアプリ一覧に **MCAP Navigator** を登録します。
+Node.js 24 以上と Corepack を用意し、このリポジトリのルートで次を実行してください。インストーラーが依存関係を取得してアプリをビルドします。
 
 ```bash
 git submodule update --init --recursive
 ./scripts/install-local-app.sh
 ```
 
-アプリ一覧から **MCAP Navigator** を起動し、MCAP が入ったフォルダを選択します。切り替えるには **File → Open MCAP Folder…**（`Ctrl+O`）を使います。フォルダを直接指定して起動することもできます。
+- **Ubuntu** ではアプリ一覧に **MCAP Navigator** が登録されます。AppArmor でユーザー名前空間が制限されている環境では、利用可能なシステムのサンドボックスヘルパーを使うか、Navigator 用の AppArmor プロファイルを登録します。プロファイルの初回登録には管理者権限が必要です。
+- **macOS** では Finder から `~/Applications/MCAP Navigator.app` を開きます。インストーラーはローカル実行用にアプリへ署名します。
+
+起動時はホームフォルダから、MCAP が入ったフォルダを選択します。切り替えるには **File → Open MCAP Folder…**（Ubuntu は `Ctrl+O`、macOS は `⌘O`）を使います。フォルダを直接指定して起動することもできます。
 
 ```bash
 ./scripts/mcap-app.sh "/path/to/MCAP recordings"
 ```
 
-アプリは `127.0.0.1:43100` を内部で使用します。起動用の `.desktop` ファイルは `${XDG_DATA_HOME:-$HOME/.local/share}/applications/` に登録されます。リポジトリを移動または更新した場合は、インストーラーを再実行してください。
+アプリは `127.0.0.1:43100` を内部で使用します。Ubuntu の `.desktop` ファイルは `${XDG_DATA_HOME:-$HOME/.local/share}/applications/` に登録されます。Ubuntu でリポジトリを移動した場合や、どちらの OS でもアプリを更新する場合は、インストーラーを再実行してください。
 
 ### Web 版のクイックスタート
 
@@ -157,22 +160,25 @@ This is a browser UI that lets you pick a ROS2 `.mcap` from a left-side tree and
 - Corepack (uses the Yarn version pinned in `package.json`)
 - Bash (verified on Ubuntu 24.04 LTS)
 
-### Local app on Ubuntu
+### Local app on Ubuntu and macOS
 
-With Node.js 24+ and Corepack installed, run these commands from the repository root. The installer fetches dependencies, builds the app, and adds **MCAP Navigator** to your applications menu.
+With Node.js 24+ and Corepack installed, run these commands from the repository root. The installer fetches dependencies and builds the app.
 
 ```bash
 git submodule update --init --recursive
 ./scripts/install-local-app.sh
 ```
 
-Launch **MCAP Navigator** and choose a folder containing recordings. To switch folders, use **File → Open MCAP Folder…** (`Ctrl+O`). You can also launch with a folder path.
+- On **Ubuntu**, launch **MCAP Navigator** from the applications menu. On systems where AppArmor restricts user namespaces, the installer uses an available system sandbox helper or installs an AppArmor profile for Navigator. Installing that profile for the first time requires administrator access.
+- On **macOS**, open `~/Applications/MCAP Navigator.app` in Finder. The installer signs the app for local use.
+
+The initial picker opens in your home folder. To switch folders, use **File → Open MCAP Folder…** (`Ctrl+O` on Ubuntu, `⌘O` on macOS). You can also launch with a folder path.
 
 ```bash
 ./scripts/mcap-app.sh "/path/to/MCAP recordings"
 ```
 
-The app uses `127.0.0.1:43100` internally. The installer registers its `.desktop` entry under `${XDG_DATA_HOME:-$HOME/.local/share}/applications/`. Run the installer again after moving or updating the repository.
+The app uses `127.0.0.1:43100` internally. On Ubuntu, the installer registers the `.desktop` entry under `${XDG_DATA_HOME:-$HOME/.local/share}/applications/`. Run the installer again to update the app on either platform or after moving the repository on Ubuntu.
 
 ### Web quick start
 

@@ -4,7 +4,14 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 ROOT="$("$PROJECT_ROOT/scripts/build-path.sh")"
-ELECTRON="$ROOT/node_modules/electron/dist/electron"
+case "$(uname -s)" in
+  Linux) ELECTRON="$ROOT/node_modules/electron/dist/electron" ;;
+  Darwin) ELECTRON="$ROOT/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron" ;;
+  *)
+    echo "This launcher supports Linux and macOS." >&2
+    exit 1
+    ;;
+esac
 
 if [[ ! -x "$ELECTRON" || ! -f "$ROOT/web/.webpack-local/index.html" ||
       ! -f "$ROOT/packages/mcap-file-server/dist/server.js" ]]; then
