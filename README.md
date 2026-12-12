@@ -13,10 +13,28 @@
 
 ### 前提
 
-- Node.js 20 以上
-- Yarn（corepack 経由で OK）
+- Node.js 24 以上
+- Corepack（`package.json` で指定された Yarn を使用）
+- Bash（Ubuntu 24.04 LTS で動作確認）
 
-### クイックスタート
+### Ubuntu のローカルアプリ
+
+Node.js 24 以上と Corepack を用意し、このリポジトリのルートで次を実行してください。インストーラーが依存関係を取得してビルドし、Ubuntu のアプリ一覧に **MCAP Navigator** を登録します。
+
+```bash
+git submodule update --init --recursive
+./lichtblick/scripts/install-local-app.sh
+```
+
+アプリ一覧から **MCAP Navigator** を起動し、MCAP が入ったフォルダを選択します。切り替えるには **File → Open MCAP Folder…**（`Ctrl+O`）を使います。フォルダを直接指定して起動することもできます。
+
+```bash
+./lichtblick/scripts/mcap-app.sh "/path/to/MCAP recordings"
+```
+
+アプリは `127.0.0.1:43100` を内部で使用します。起動用の `.desktop` ファイルは `${XDG_DATA_HOME:-$HOME/.local/share}/applications/` に登録されます。リポジトリを移動または更新した場合は、インストーラーを再実行してください。
+
+### Web 版のクイックスタート
 
 1. サブモジュールを含めて取得
 
@@ -27,9 +45,7 @@ git submodule update --init --recursive
 2. 依存関係のインストール
 
 ```bash
-cd lichtblick
-corepack enable
-yarn install
+(cd lichtblick && corepack yarn install)
 ```
 
 3. MCAP を配置
@@ -51,6 +67,12 @@ cd lichtblick
 
 - UI: `http://127.0.0.1:8080/`
 - API: `http://127.0.0.1:3100/api/health`
+
+初回は Web のビルドが終わるまでお待ちください。ポート `8080` が使用中の場合は、たとえば次のように Web UI を `18080` で起動できます。API は引き続き `3100` を使用します。
+
+```bash
+WEB_PORT=18080 ./scripts/dev-start.sh
+```
 
 停止は次で行います。
 
@@ -141,10 +163,28 @@ This is a browser UI that lets you pick a ROS2 `.mcap` from a left-side tree and
 
 ### Prerequisites
 
-- Node.js 20+
-- Yarn (via corepack is fine)
+- Node.js 24+
+- Corepack (uses the Yarn version pinned in `package.json`)
+- Bash (verified on Ubuntu 24.04 LTS)
 
-### Quick start
+### Local app on Ubuntu
+
+With Node.js 24+ and Corepack installed, run these commands from the repository root. The installer fetches dependencies, builds the app, and adds **MCAP Navigator** to your applications menu.
+
+```bash
+git submodule update --init --recursive
+./lichtblick/scripts/install-local-app.sh
+```
+
+Launch **MCAP Navigator** and choose a folder containing recordings. To switch folders, use **File → Open MCAP Folder…** (`Ctrl+O`). You can also launch with a folder path.
+
+```bash
+./lichtblick/scripts/mcap-app.sh "/path/to/MCAP recordings"
+```
+
+The app uses `127.0.0.1:43100` internally. The installer registers its `.desktop` entry under `${XDG_DATA_HOME:-$HOME/.local/share}/applications/`. Run the installer again after moving or updating the repository.
+
+### Web quick start
 
 1. Initialize the submodule
 
@@ -155,9 +195,7 @@ git submodule update --init --recursive
 2. Install dependencies
 
 ```bash
-cd lichtblick
-corepack enable
-yarn install
+(cd lichtblick && corepack yarn install)
 ```
 
 3. Place MCAP files
@@ -179,6 +217,12 @@ cd lichtblick
 
 - UI: `http://127.0.0.1:8080/`
 - API: `http://127.0.0.1:3100/api/health`
+
+Wait for the initial Web build to finish. If port `8080` is already in use, start the Web UI on another port such as `18080`. The API still uses `3100`.
+
+```bash
+WEB_PORT=18080 ./scripts/dev-start.sh
+```
 
 Stop servers with:
 
