@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: MPL-2.0
+
+import { access, realpath, stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { app, BrowserWindow, dialog, Menu } from "electron";
+
+import { createMcapServer } from "../packages/mcap-file-server/dist/server.js";
+
+const host = "127.0.0.1";
+const port = 43100;
+const address = `${host}:${port}`;
+const url = `http://${address}/`;
+const webRoot = fileURLToPath(new URL("../web/.webpack-local/", import.meta.url));
+const icon = path.join(webRoot, "apple-touch-icon.png");
+const requestedRoot = process.argv[2];
+
+let mainWindow;
+let rootDir;
+let choosingFolder = false;
+
+async function openFolder() {
+  if (choosingFolder) {
+    return;
+  }
+  choosingFolder = true;
+  try {
+    const options = {
+      title: "Open MCAP Folder",
+      defaultPath: rootDir,
+      properties: ["openDirectory"],
+    };
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, options)
+      : await dialog.showOpenDialog(options);
+    if (result.canceled) {
+      return;
+    }
+    const folder = await realpath(result.filePaths[0]);
+    if (folder !== rootDir) {
+      await mainWindow?.loadURL("about:blank");
+      rootDir = folder;
+      await mainWindow?.loadURL(url);
+    }
+  } finally {
+    choosingFolder = false;
+  }
+}
+
+function reportError(error) {
+  dialog.showErrorBox("MCAP Navigator", error instanceof Error ? error.message : String(error));
+}
+
+async function start() {
+  await access(path.join(webRoot, "index.html"));
+  if (requestedRoot != undefined) {
+    rootDir = await realpath(path.resolve(requestedRoot));
+    if (!(await stat(rootDir)).isDirectory()) {
+      throw new Error(`Choose a directory containing MCAP recordings.\n${rootDir}`);
+    }
+  } else {
+    await openFolder();
+  }
+  if (rootDir == undefined) {
+    app.quit();
+    return;
+  }
+
+  const serveMcap = createMcapServer(() => rootDir, { webRoot });
+  const server = createServer((request, response) => {
+    if (request.headers.host !== address) {
+      response.writeHead(403).end();
+      return;
+    }
+    response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    serveMcap(request, response);
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, resolve);
+  });
+  app.once("will-quit", () => server.close());
+
+  mainWindow = new BrowserWindow({
+    title: "MCAP Navigator",
+    icon,
+    width: 1440,
+    height: 900,
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.webContents.on("will-navigate", (event, target) => {
+    if (!target.startsWith(url)) {
+      event.preventDefault();
+    }
+  });
+  mainWindow.webContents.on("page-title-updated", (event) => event.preventDefault());
+  mainWindow.on("closed", () => {
+    mainWindow = undefined;
+  });
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: "File",
+        submenu: [
+          {
+            label: "Open MCAP Folder…",
+            accelerator: "CmdOrCtrl+O",
+            click: () => void openFolder().catch(reportError),
+          },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
+      { role: "editMenu" },
+      { role: "viewMenu" },
+    ]),
+  );
+  await mainWindow.loadURL(url);
+}
+
+app.setName("MCAP Navigator");
+if (process.platform === "linux") {
+  app.setDesktopName("mcap-navigator.desktop");
+}
+if (app.requestSingleInstanceLock()) {
+  app.on("second-instance", () => mainWindow?.focus());
+  app.on("window-all-closed", () => app.quit());
+  app.whenReady().then(start).catch((error) => {
+    reportError(error);
+    app.quit();
+  });
+} else {
+  app.quit();
+}

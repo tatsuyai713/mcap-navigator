@@ -6,9 +6,11 @@
 
 ### 構成
 
-- `./lichtblick` が本体（Lichtblick のサブモジュール）
-- `./lichtblick/packages/mcap-portal` が UI と起動制御
-- `./lichtblick/packages/mcap-file-server` が MCAP ツリー取得と配信 API
+- `./lichtblick` は上流の Lichtblick を参照するサブモジュール
+- `./packages/mcap-portal` が UI と起動制御
+- `./packages/mcap-file-server` が MCAP ツリー取得と配信 API
+- `./desktop` と `./scripts` がローカルアプリと起動・インストール処理
+- `./integration/lichtblick.patch` が Lichtblick との接続に必要な差分
 - `./mcap-data` が既定の MCAP ルート（存在すればこちらを優先）
 
 ### 前提
@@ -23,13 +25,13 @@ Node.js 24 以上と Corepack を用意し、このリポジトリのルート�
 
 ```bash
 git submodule update --init --recursive
-./lichtblick/scripts/install-local-app.sh
+./scripts/install-local-app.sh
 ```
 
 アプリ一覧から **MCAP Navigator** を起動し、MCAP が入ったフォルダを選択します。切り替えるには **File → Open MCAP Folder…**（`Ctrl+O`）を使います。フォルダを直接指定して起動することもできます。
 
 ```bash
-./lichtblick/scripts/mcap-app.sh "/path/to/MCAP recordings"
+./scripts/mcap-app.sh "/path/to/MCAP recordings"
 ```
 
 アプリは `127.0.0.1:43100` を内部で使用します。起動用の `.desktop` ファイルは `${XDG_DATA_HOME:-$HOME/.local/share}/applications/` に登録されます。リポジトリを移動または更新した場合は、インストーラーを再実行してください。
@@ -42,13 +44,7 @@ git submodule update --init --recursive
 git submodule update --init --recursive
 ```
 
-2. 依存関係のインストール
-
-```bash
-(cd lichtblick && corepack yarn install)
-```
-
-3. MCAP を配置
+2. MCAP を配置
 
 ```text
 ./mcap-data/
@@ -56,14 +52,13 @@ git submodule update --init --recursive
 
 `.mcap` を置いてください。`.mcap.*` のメタファイルも表示できます。
 
-4. 開発サーバ起動（安定版）
+3. リポジトリのルートで開発サーバを起動（初回はビルド用コピーを作成し、依存関係をインストール）
 
 ```bash
-cd lichtblick
 ./scripts/dev-start.sh
 ```
 
-5. ブラウザを開く
+4. ブラウザを開く
 
 - UI: `http://127.0.0.1:8080/`
 - API: `http://127.0.0.1:3100/api/health`
@@ -77,7 +72,6 @@ WEB_PORT=18080 ./scripts/dev-start.sh
 停止は次で行います。
 
 ```bash
-cd lichtblick
 ./scripts/dev-stop.sh
 ```
 
@@ -120,7 +114,6 @@ lsof -n -iTCP:8080 -sTCP:LISTEN
 問題があれば再起動してください。
 
 ```bash
-cd lichtblick
 ./scripts/dev-stop.sh
 ./scripts/dev-start.sh
 ```
@@ -130,20 +123,15 @@ cd lichtblick
 - ハードリロード（キャッシュ削除）を実行
 - `http://127.0.0.1:8080/` を開いているか確認
 
-### 更新を取り込みやすくする方針
+### Lichtblick の更新
 
-Lichtblick 本体の改変は最小限にしています。差分は以下に集約されています。
+起動・インストール時に、選択中のサブモジュールのコミットを `./.mcap-build/` に展開し、親リポジトリのソースと統合パッチを組み込みます。ビルド用コピーと依存関係は Git の管理対象外です。
 
-- `packages/mcap-portal`（UI と起動制御）
-- `packages/mcap-file-server`（API）
-- `web/src/entrypoint.tsx`（エントリの差し替え）
-- `packages/suite-web/src/CompatibilityBanner.tsx`（互換性バナー抑止）
-
-上流更新時は `./lichtblick` を更新し、上記の差分だけを維持する運用です。
+上流の取り込み時は、`./lichtblick` のチェックアウトを更新し、`./scripts/prepare-lichtblick.sh` で統合パッチを適用できるか確認してください。パッチや Yarn のロックファイルに調整が必要な場合は、親リポジトリの `./integration/lichtblick.patch` を更新します。Web とローカルアプリの動作確認後、親リポジトリにサブモジュール参照とパッチの変更を記録します。
 
 ### ログ
 
-`./lichtblick/.dev-logs/` に保存されます。
+`./.dev-logs/` に保存されます。
 
 - `web-dev-server.log`
 - `mcap-file-server.log`
@@ -156,9 +144,11 @@ This is a browser UI that lets you pick a ROS2 `.mcap` from a left-side tree and
 
 ### Layout
 
-- `./lichtblick` is the main codebase (Lichtblick submodule)
-- `./lichtblick/packages/mcap-portal` provides the UI and boot control
-- `./lichtblick/packages/mcap-file-server` provides the MCAP tree and file API
+- `./lichtblick` is the upstream Lichtblick submodule
+- `./packages/mcap-portal` provides the UI and boot control
+- `./packages/mcap-file-server` provides the MCAP tree and file API
+- `./desktop` and `./scripts` contain the desktop app, installer, and launchers
+- `./integration/lichtblick.patch` contains the changes needed to connect the app to Lichtblick
 - `./mcap-data` is the default MCAP root when present
 
 ### Prerequisites
@@ -173,13 +163,13 @@ With Node.js 24+ and Corepack installed, run these commands from the repository 
 
 ```bash
 git submodule update --init --recursive
-./lichtblick/scripts/install-local-app.sh
+./scripts/install-local-app.sh
 ```
 
 Launch **MCAP Navigator** and choose a folder containing recordings. To switch folders, use **File → Open MCAP Folder…** (`Ctrl+O`). You can also launch with a folder path.
 
 ```bash
-./lichtblick/scripts/mcap-app.sh "/path/to/MCAP recordings"
+./scripts/mcap-app.sh "/path/to/MCAP recordings"
 ```
 
 The app uses `127.0.0.1:43100` internally. The installer registers its `.desktop` entry under `${XDG_DATA_HOME:-$HOME/.local/share}/applications/`. Run the installer again after moving or updating the repository.
@@ -192,13 +182,7 @@ The app uses `127.0.0.1:43100` internally. The installer registers its `.desktop
 git submodule update --init --recursive
 ```
 
-2. Install dependencies
-
-```bash
-(cd lichtblick && corepack yarn install)
-```
-
-3. Place MCAP files
+2. Place MCAP files
 
 ```text
 ./mcap-data/
@@ -206,14 +190,13 @@ git submodule update --init --recursive
 
 Place `.mcap` files here. `.mcap.*` meta files are also shown.
 
-4. Start the dev servers (stable script)
+3. Start the dev servers from the repository root. The first run prepares the build copy and installs dependencies.
 
 ```bash
-cd lichtblick
 ./scripts/dev-start.sh
 ```
 
-5. Open the UI
+4. Open the UI
 
 - UI: `http://127.0.0.1:8080/`
 - API: `http://127.0.0.1:3100/api/health`
@@ -227,7 +210,6 @@ WEB_PORT=18080 ./scripts/dev-start.sh
 Stop servers with:
 
 ```bash
-cd lichtblick
 ./scripts/dev-stop.sh
 ```
 
@@ -270,7 +252,6 @@ lsof -n -iTCP:8080 -sTCP:LISTEN
 Restart if needed:
 
 ```bash
-cd lichtblick
 ./scripts/dev-stop.sh
 ./scripts/dev-start.sh
 ```
@@ -280,20 +261,15 @@ cd lichtblick
 - Hard reload to clear cache
 - Ensure you are using `http://127.0.0.1:8080/`
 
-### Update strategy
+### Updating Lichtblick
 
-We keep upstream changes easy by minimizing modifications. The main diffs live here:
+The start and install scripts export the checked-out upstream commit under `./.mcap-build/`, then integrate the parent repository's source and patch. Git ignores the generated build copy and its dependencies.
 
-- `packages/mcap-portal` (UI and boot control)
-- `packages/mcap-file-server` (API)
-- `web/src/entrypoint.tsx` (entry swap)
-- `packages/suite-web/src/CompatibilityBanner.tsx` (banner suppression)
-
-Update `./lichtblick` and re-apply only those diffs.
+To update upstream, check out the new commit in `./lichtblick` and run `./scripts/prepare-lichtblick.sh` to verify that the integration patch still applies. If the integration or Yarn lockfile needs changes, update `./integration/lichtblick.patch` in the parent repository. Test the Web and local apps, then commit the updated submodule pointer and patch in the parent repository.
 
 ### Logs
 
-Logs are stored in `./lichtblick/.dev-logs/`.
+Logs are stored in `./.dev-logs/`.
 
 - `web-dev-server.log`
 - `mcap-file-server.log`

@@ -1,0 +1,591 @@
+diff --git a/packages/suite-base/src/StudioApp.tsx b/packages/suite-base/src/StudioApp.tsx
+index 629099d4e..75f58ca20 100644
+--- a/packages/suite-base/src/StudioApp.tsx
++++ b/packages/suite-base/src/StudioApp.tsx
+@@ -49,7 +49,15 @@ function contextMenuHandler(event: MouseEvent) {
+   return false;
+ }
+
+-export function StudioApp(): React.JSX.Element {
++export type StudioAppShellProps = {
++  children: React.JSX.Element;
++};
++
++export type StudioAppProps = {
++  Shell?: (props: StudioAppShellProps) => React.JSX.Element;
++};
++
++export function StudioApp({ Shell }: StudioAppProps = {}): React.JSX.Element {
+   const {
+     dataSources,
+     extensionLoaders,
+@@ -137,30 +145,35 @@ export function StudioApp(): React.JSX.Element {
+     };
+   }, []);
+
++  const workspaceNode = (
++    <DndProvider backend={HTML5Backend}>
++      <Suspense fallback={<></>}>
++        <PanelCatalogProvider>
++          <Workspace
++            deepLinks={deepLinks}
++            appBarLeftInset={appBarLeftInset}
++            onAppBarDoubleClick={onAppBarDoubleClick}
++            showCustomWindowControls={customWindowControlProps?.showCustomWindowControls}
++            isMaximized={customWindowControlProps?.isMaximized}
++            initialZoomFactor={customWindowControlProps?.initialZoomFactor}
++            onMinimizeWindow={customWindowControlProps?.onMinimizeWindow}
++            onMaximizeWindow={customWindowControlProps?.onMaximizeWindow}
++            onUnmaximizeWindow={customWindowControlProps?.onUnmaximizeWindow}
++            onCloseWindow={customWindowControlProps?.onCloseWindow}
++            AppBarComponent={AppBarComponent}
++            Shell={Shell}
++          />
++        </PanelCatalogProvider>
++      </Suspense>
++    </DndProvider>
++  );
++
+   return (
+     <MaybeLaunchPreference>
+       <MultiProvider providers={providers}>
+         <DocumentTitleAdapter />
+         <SendNotificationToastAdapter />
+-        <DndProvider backend={HTML5Backend}>
+-          <Suspense fallback={<></>}>
+-            <PanelCatalogProvider>
+-              <Workspace
+-                deepLinks={deepLinks}
+-                appBarLeftInset={appBarLeftInset}
+-                onAppBarDoubleClick={onAppBarDoubleClick}
+-                showCustomWindowControls={customWindowControlProps?.showCustomWindowControls}
+-                isMaximized={customWindowControlProps?.isMaximized}
+-                initialZoomFactor={customWindowControlProps?.initialZoomFactor}
+-                onMinimizeWindow={customWindowControlProps?.onMinimizeWindow}
+-                onMaximizeWindow={customWindowControlProps?.onMaximizeWindow}
+-                onUnmaximizeWindow={customWindowControlProps?.onUnmaximizeWindow}
+-                onCloseWindow={customWindowControlProps?.onCloseWindow}
+-                AppBarComponent={AppBarComponent}
+-              />
+-            </PanelCatalogProvider>
+-          </Suspense>
+-        </DndProvider>
++        {workspaceNode}
+       </MultiProvider>
+     </MaybeLaunchPreference>
+   );
+diff --git a/packages/suite-base/src/Workspace.tsx b/packages/suite-base/src/Workspace.tsx
+index 5720e716a..f2d8d7785 100644
+--- a/packages/suite-base/src/Workspace.tsx
++++ b/packages/suite-base/src/Workspace.tsx
+@@ -32,7 +32,6 @@ import {
+ } from "@lichtblick/suite-base/components/DataSourceDialog";
+ import DataSourceSidebar from "@lichtblick/suite-base/components/DataSourceSidebar/DataSourceSidebar";
+ import DocumentDropListener from "@lichtblick/suite-base/components/DocumentDropListener";
+-import { EventsList } from "@lichtblick/suite-base/components/EventsList";
+ import ExtensionsSettings from "@lichtblick/suite-base/components/ExtensionsSettings";
+ import KeyListener from "@lichtblick/suite-base/components/KeyListener";
+ import LayoutBrowser from "@lichtblick/suite-base/components/LayoutBrowser";
+@@ -52,7 +51,6 @@ import { SidebarItem } from "@lichtblick/suite-base/components/Sidebars/types";
+ import Stack from "@lichtblick/suite-base/components/Stack";
+ import {
+   StudioLogsSettings,
+-  StudioLogsSettingsSidebar,
+ } from "@lichtblick/suite-base/components/StudioLogsSettings";
+ import { SyncAdapters } from "@lichtblick/suite-base/components/SyncAdapters";
+ import { TopicList } from "@lichtblick/suite-base/components/TopicList";
+@@ -64,10 +62,7 @@ import {
+   LayoutState,
+   useCurrentLayoutSelector,
+ } from "@lichtblick/suite-base/context/CurrentLayoutContext";
+-import {
+-  useCurrentUser,
+-  useCurrentUserType,
+-} from "@lichtblick/suite-base/context/CurrentUserContext";
++import { useCurrentUser } from "@lichtblick/suite-base/context/CurrentUserContext";
+ import { EventsStore, useEvents } from "@lichtblick/suite-base/context/EventsContext";
+ import { useLayoutManager } from "@lichtblick/suite-base/context/LayoutManagerContext";
+ import { usePlayerSelection } from "@lichtblick/suite-base/context/PlayerSelectionContext";
+@@ -124,7 +119,6 @@ const selectPlay = (ctx: MessagePipelineContext) => ctx.startPlayback;
+ const selectSeek = (ctx: MessagePipelineContext) => ctx.seekPlayback;
+ const selectPlayUntil = (ctx: MessagePipelineContext) => ctx.playUntil;
+ const selectPlayerId = (ctx: MessagePipelineContext) => ctx.playerState.playerId;
+-const selectEventsSupported = (store: EventsStore) => store.eventsSupported;
+ const selectSelectEvent = (store: EventsStore) => store.selectEvent;
+
+ const selectWorkspaceDataSourceDialog = (store: WorkspaceContextStore) => store.dialogs.dataSource;
+@@ -136,7 +130,6 @@ const selectWorkspaceRightSidebarOpen = (store: WorkspaceContextStore) => store.
+ const selectWorkspaceRightSidebarSize = (store: WorkspaceContextStore) => store.sidebars.right.size;
+
+ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
+-  const { PerformanceSidebarComponent } = useAppContext();
+   const { classes } = useStyles();
+   const containerRef = useRef<HTMLDivElement>(ReactNull);
+   const { availableSources, selectSource } = usePlayerSelection();
+@@ -196,22 +189,14 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
+   // see comment below above the RemountOnValueChange component
+   const playerId = useMessagePipeline(selectPlayerId);
+
+-  const currentUserType = useCurrentUserType();
+-
+   useDefaultWebLaunchPreference();
+
+   useStructureItemsStoreManager();
+
+-  const [enableDebugMode = false] = useAppConfigurationValue<boolean>(AppSetting.SHOW_DEBUG_PANELS);
+-
+   const { currentUser, signIn } = useCurrentUser();
+
+   const supportsAccountSettings = signIn != undefined;
+
+-  const [enableStudioLogsSidebar = false] = useAppConfigurationValue<boolean>(
+-    AppSetting.SHOW_DEBUG_PANELS,
+-  );
+-
+   // Since we can't toggle the title bar on an electron window, keep the setting at its initial
+   // value until the app is reloaded/relaunched.
+   const [currentEnableNewTopNav = true] = useAppConfigurationValue<boolean>(
+@@ -341,14 +326,6 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
+         component: ExtensionsSidebar,
+       });
+     }
+-    if (enableStudioLogsSidebar) {
+-      topItems.set("logs-settings", {
+-        iconName: "BacklogList",
+-        title: "Studio logs settings",
+-        component: StudioLogsSettingsSidebar,
+-      });
+-    }
+-
+     const bottomItems = new Map<SidebarItemKey, SidebarItem>([]);
+
+     if (!enableNewTopNav) {
+@@ -378,16 +355,12 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
+     alertCount,
+     highestSeverity,
+     enableNewTopNav,
+-    enableStudioLogsSidebar,
+     AppContextLayoutBrowser,
+     supportsAccountSettings,
+     currentUser,
+     appContextSidebarItems,
+   ]);
+
+-  const eventsSupported = useEvents(selectEventsSupported);
+-  const showEventsTab = currentUserType !== "unauthenticated" && eventsSupported;
+-
+   const leftSidebarItems = useMemo(() => {
+     const items = new Map<LeftSidebarItemKey, SidebarItem>([
+       ["panel-settings", { title: "Panel", component: PanelSettingsSidebar }],
+@@ -404,9 +377,10 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
+         },
+       ],
+       ["layouts", { title: "Layouts", component: LayoutBrowser }],
++      ["extensions", { title: "Extensions", component: ExtensionsSidebar }],
+     ]);
+     return items;
+-  }, [PanelSettingsSidebar, alertCount, highestSeverity]);
++  }, [ExtensionsSidebar, PanelSettingsSidebar, alertCount, highestSeverity]);
+
+   const rightSidebarItems = useMemo(() => {
+     const items = new Map<RightSidebarItemKey, SidebarItem>([
+@@ -417,27 +391,16 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
+           component: VariablesList,
+         },
+       ],
++      [
++        "logs-settings",
++        {
++          title: t("workspace:studioLogs"),
++          component: StudioLogsSettings,
++        },
++      ],
+     ]);
+-    if (enableDebugMode) {
+-      if (PerformanceSidebarComponent) {
+-        items.set("performance", {
+-          title: t("workspace:performance"),
+-          component: PerformanceSidebarComponent,
+-        });
+-      }
+-      items.set("logs-settings", {
+-        title: t("workspace:studioLogs"),
+-        component: StudioLogsSettings,
+-      });
+-    }
+-    if (showEventsTab) {
+-      items.set("events", {
+-        title: t("workspace:events"),
+-        component: EventsList,
+-      });
+-    }
+     return items;
+-  }, [enableDebugMode, showEventsTab, PerformanceSidebarComponent]);
++  }, []);
+
+   const keyboardEventHasModifier = (event: KeyboardEvent) =>
+     navigator.userAgent.includes("Mac") ? event.metaKey : event.ctrlKey;
+@@ -710,12 +673,8 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
+     playUntil,
+   });
+
+-  return (
+-    <PanelStateContextProvider>
+-      {dataSourceDialog.open && <DataSourceDialog />}
+-      <DocumentDropListener onDrop={dropHandler} allowedExtensions={allowedDropExtensions} />
+-      <SyncAdapters />
+-      <KeyListener global keyDownHandlers={keyDownHandlers} />
++  const workspaceBody = (
++    <>
+       <div className={classes.container} ref={containerRef} tabIndex={0}>
+         {appBar}
+         <Sidebars
+@@ -754,6 +713,18 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
+           </div>
+         )}
+       </div>
++    </>
++  );
++
++  const content = props.Shell ? <props.Shell>{workspaceBody}</props.Shell> : workspaceBody;
++
++  return (
++    <PanelStateContextProvider>
++      {dataSourceDialog.open && <DataSourceDialog />}
++      <DocumentDropListener onDrop={dropHandler} allowedExtensions={allowedDropExtensions} />
++      <SyncAdapters />
++      <KeyListener global keyDownHandlers={keyDownHandlers} />
++      {content}
+       <WorkspaceDialogs />
+     </PanelStateContextProvider>
+   );
+diff --git a/packages/suite-base/src/context/Workspace/WorkspaceContext.ts b/packages/suite-base/src/context/Workspace/WorkspaceContext.ts
+index 1923c095d..e57db9448 100644
+--- a/packages/suite-base/src/context/Workspace/WorkspaceContext.ts
++++ b/packages/suite-base/src/context/Workspace/WorkspaceContext.ts
+@@ -28,7 +28,13 @@ export const SidebarItemKeys = [
+ ] as const;
+ export type SidebarItemKey = (typeof SidebarItemKeys)[number];
+
+-export const LeftSidebarItemKeys = ["panel-settings", "topics", "alerts", "layouts"] as const;
++export const LeftSidebarItemKeys = [
++  "panel-settings",
++  "topics",
++  "alerts",
++  "layouts",
++  "extensions",
++] as const;
+ export type LeftSidebarItemKey = (typeof LeftSidebarItemKeys)[number];
+
+ export const RightSidebarItemKeys = [
+diff --git a/packages/suite-base/src/types.ts b/packages/suite-base/src/types.ts
+index 61a0c4c11..20823ec66 100644
+--- a/packages/suite-base/src/types.ts
++++ b/packages/suite-base/src/types.ts
+@@ -15,6 +15,7 @@ export type WorkspaceProps = CustomWindowControlsProps & {
+
+   disablePersistenceForStorybook?: boolean;
+   AppBarComponent?: (props: AppBarProps) => React.JSX.Element;
++  Shell?: (props: { children: React.JSX.Element }) => React.JSX.Element;
+ };
+
+ export type DropHandler = {
+diff --git a/packages/suite-web/src/CompatibilityBanner.tsx b/packages/suite-web/src/CompatibilityBanner.tsx
+index d59aa42e2..1e65925eb 100644
+--- a/packages/suite-web/src/CompatibilityBanner.tsx
++++ b/packages/suite-web/src/CompatibilityBanner.tsx
+@@ -154,6 +154,12 @@ export function CompatibilityBanner({
+   currentVersion: number;
+   isDismissable: boolean;
+ }): React.JSX.Element | ReactNull {
++  if (
++    (window as typeof window & { __LICHTBLICK_DISABLE_COMPAT_BANNER__?: boolean })
++      .__LICHTBLICK_DISABLE_COMPAT_BANNER__ === true
++  ) {
++    return ReactNull;
++  }
+   const { classes } = useStyles();
+   const muiTheme = createMuiTheme("dark");
+   const [showBanner, setShowBanner] = useState(true);
+diff --git a/web/src/entrypoint.tsx b/web/src/entrypoint.tsx
+index 79de30984..98f199bb1 100644
+--- a/web/src/entrypoint.tsx
++++ b/web/src/entrypoint.tsx
+@@ -6,7 +6,8 @@
+ // file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+ import AnalyticsProvider from "@lichtblick/suite-base/providers/AnalyticsProvider";
+-import { main } from "@lichtblick/suite-web";
++
++import { main } from "../../packages/mcap-portal/src/main";
+
+ void main(async () => ({
+   extraProviders: [<AnalyticsProvider key="AnalyticsProvider" />],
+diff --git a/web/webpack.config.ts b/web/webpack.config.ts
+index 0325d8d00..931d054e8 100644
+--- a/web/webpack.config.ts
++++ b/web/webpack.config.ts
+@@ -16,12 +16,24 @@ import {
+ import packageJson from "../package.json";
+
+ const params: ConfigParams = {
+-  outputPath: path.resolve(__dirname, ".webpack"),
++  outputPath: path.resolve(__dirname, process.env.MCAP_LOCAL_APP_BUILD === "1" ? ".webpack-local" : ".webpack"),
+   contextPath: path.resolve(__dirname, "src"),
+   entrypoint: "./entrypoint.tsx",
+   prodSourceMap: "source-map",
+   version: packageJson.version,
+ };
+
++const devConfig = devServerConfig(params);
++devConfig.devServer = {
++  ...devConfig.devServer,
++  proxy: [
++    {
++      context: ["/api"],
++      target: "http://localhost:3100",
++      changeOrigin: true,
++    },
++  ],
++};
++
+ // foxglove-depcheck-used: webpack-dev-server
+-export default [devServerConfig(params), mainConfig(params)];
++export default [devConfig, mainConfig(params)];
+diff --git a/yarn.lock b/yarn.lock
+index 001e0565e..f38ddef83 100644
+--- a/yarn.lock
++++ b/yarn.lock
+@@ -3446,6 +3446,30 @@ __metadata:
+   languageName: unknown
+   linkType: soft
+
++"@lichtblick/mcap-file-server@workspace:packages/mcap-file-server":
++  version: 0.0.0-use.local
++  resolution: "@lichtblick/mcap-file-server@workspace:packages/mcap-file-server"
++  dependencies:
++    "@types/cors": "npm:^2.8.17"
++    "@types/express": "npm:^4.17.21"
++    "@types/node": "npm:^22.9.3"
++    cors: "npm:^2.8.5"
++    express: "npm:^4.19.2"
++    tsx: "npm:^4.7.2"
++    typescript: "npm:^5.9.3"
++  languageName: unknown
++  linkType: soft
++
++"@lichtblick/mcap-portal@workspace:packages/mcap-portal":
++  version: 0.0.0-use.local
++  resolution: "@lichtblick/mcap-portal@workspace:packages/mcap-portal"
++  dependencies:
++    "@lichtblick/suite-base": "workspace:*"
++    "@mui/material": "npm:7.2.0"
++    tss-react: "npm:4.9.19"
++  languageName: unknown
++  linkType: soft
++
+ "@lichtblick/mcap-support@workspace:*, @lichtblick/mcap-support@workspace:packages/mcap-support":
+   version: 0.0.0-use.local
+   resolution: "@lichtblick/mcap-support@workspace:packages/mcap-support"
+@@ -6275,6 +6299,15 @@ __metadata:
+   languageName: node
+   linkType: hard
+
++"@types/cors@npm:^2.8.17":
++  version: 2.8.19
++  resolution: "@types/cors@npm:2.8.19"
++  dependencies:
++    "@types/node": "npm:*"
++  checksum: 10/9545cc532c9218754443f48a0c98c1a9ba4af1fe54a3425c95de75ff3158147bb39e666cb7c6bf98cc56a9c6dc7b4ce5b2cbdae6b55d5942e50c81b76ed6b825
++  languageName: node
++  linkType: hard
++
+ "@types/cytoscape-dagre@workspace:packages/@types/cytoscape-dagre":
+   version: 0.0.0-use.local
+   resolution: "@types/cytoscape-dagre@workspace:packages/@types/cytoscape-dagre"
+@@ -6440,7 +6473,7 @@ __metadata:
+   languageName: node
+   linkType: hard
+
+-"@types/express@npm:^4.17.25":
++"@types/express@npm:^4.17.21, @types/express@npm:^4.17.25":
+   version: 4.17.25
+   resolution: "@types/express@npm:4.17.25"
+   dependencies:
+@@ -9916,6 +9949,16 @@ __metadata:
+   languageName: node
+   linkType: hard
+
++"cors@npm:^2.8.5":
++  version: 2.8.6
++  resolution: "cors@npm:2.8.6"
++  dependencies:
++    object-assign: "npm:^4"
++    vary: "npm:^1"
++  checksum: 10/aa7174305b21ceb90f9c84f4eaa32f04432d333addbfdc0d1eb7310393c48902e5364aada5ac2f5d054528d63b3179238444475426fcb74e1e345077de485727
++  languageName: node
++  linkType: hard
++
+ "cosmiconfig@npm:^7.0.0, cosmiconfig@npm:^7.1.0":
+   version: 7.1.0
+   resolution: "cosmiconfig@npm:7.1.0"
+@@ -12304,6 +12347,45 @@ __metadata:
+   languageName: node
+   linkType: hard
+
++"express@npm:^4.19.2":
++  version: 4.22.3
++  resolution: "express@npm:4.22.3"
++  dependencies:
++    accepts: "npm:~1.3.8"
++    array-flatten: "npm:1.1.1"
++    body-parser: "npm:~1.20.5"
++    content-disposition: "npm:~0.5.4"
++    content-type: "npm:~1.0.4"
++    cookie: "npm:~0.7.1"
++    cookie-signature: "npm:~1.0.6"
++    debug: "npm:2.6.9"
++    depd: "npm:2.0.0"
++    encodeurl: "npm:~2.0.0"
++    escape-html: "npm:~1.0.3"
++    etag: "npm:~1.8.1"
++    finalhandler: "npm:~1.3.1"
++    fresh: "npm:~0.5.2"
++    http-errors: "npm:~2.0.0"
++    merge-descriptors: "npm:1.0.3"
++    methods: "npm:~1.1.2"
++    on-finished: "npm:~2.4.1"
++    parseurl: "npm:~1.3.3"
++    path-to-regexp: "npm:~0.1.13"
++    proxy-addr: "npm:~2.0.7"
++    qs: "npm:~6.16.0"
++    range-parser: "npm:~1.2.1"
++    safe-buffer: "npm:5.2.1"
++    send: "npm:~0.19.0"
++    serve-static: "npm:~1.16.2"
++    setprototypeof: "npm:1.2.0"
++    statuses: "npm:~2.0.1"
++    type-is: "npm:~1.6.18"
++    utils-merge: "npm:1.0.1"
++    vary: "npm:~1.1.2"
++  checksum: 10/375bf466abbaa07b59001b532dba409723aacc621006e8c37c7e998e029a704a2129601bfdf26cb9d83c8b477177ea49324d79debdd8b209f77129a4cb2c2cf8
++  languageName: node
++  linkType: hard
++
+ "express@npm:^4.22.1":
+   version: 4.22.2
+   resolution: "express@npm:4.22.2"
+@@ -12807,7 +12889,7 @@ __metadata:
+   languageName: node
+   linkType: hard
+
+-"fsevents@npm:~2.3.2":
++"fsevents@npm:~2.3.2, fsevents@npm:~2.3.3":
+   version: 2.3.3
+   resolution: "fsevents@npm:2.3.3"
+   dependencies:
+@@ -12817,7 +12899,7 @@ __metadata:
+   languageName: node
+   linkType: hard
+
+-"fsevents@patch:fsevents@npm%3A~2.3.2#optional!builtin<compat/fsevents>":
++"fsevents@patch:fsevents@npm%3A~2.3.2#optional!builtin<compat/fsevents>, fsevents@patch:fsevents@npm%3A~2.3.3#optional!builtin<compat/fsevents>":
+   version: 2.3.3
+   resolution: "fsevents@patch:fsevents@npm%3A2.3.3#optional!builtin<compat/fsevents>::version=2.3.3&hash=df0bf1"
+   dependencies:
+@@ -17116,7 +17198,7 @@ __metadata:
+   languageName: node
+   linkType: hard
+
+-"object-assign@npm:^4.0.1, object-assign@npm:^4.1.1":
++"object-assign@npm:^4, object-assign@npm:^4.0.1, object-assign@npm:^4.1.1":
+   version: 4.1.1
+   resolution: "object-assign@npm:4.1.1"
+   checksum: 10/fcc6e4ea8c7fe48abfbb552578b1c53e0d194086e2e6bbbf59e0a536381a292f39943c6e9628af05b5528aa5e3318bb30d6b2e53cadaf5b8fe9e12c4b69af23f
+@@ -17729,7 +17811,7 @@ __metadata:
+   languageName: node
+   linkType: hard
+
+-"path-to-regexp@npm:~0.1.12":
++"path-to-regexp@npm:~0.1.12, path-to-regexp@npm:~0.1.13":
+   version: 0.1.13
+   resolution: "path-to-regexp@npm:0.1.13"
+   checksum: 10/f1e4bdedc4fd41a3b8dd76e8b2e1183105348c6b205badc072581ca63dc6aa7976a8a67feaffcf0e505f51ac12cb1a2de7f3fef3e9085b6849e76232d73ddcba
+@@ -21152,6 +21234,28 @@ __metadata:
+   languageName: node
+   linkType: hard
+
++"tss-react@npm:4.9.19":
++  version: 4.9.19
++  resolution: "tss-react@npm:4.9.19"
++  dependencies:
++    "@emotion/cache": "npm:*"
++    "@emotion/serialize": "npm:*"
++    "@emotion/utils": "npm:*"
++  peerDependencies:
++    "@emotion/react": ^11.4.1
++    "@emotion/server": ^11.4.0
++    "@mui/material": ^5.0.0 || ^6.0.0 || ^7.0.0
++    "@types/react": ^16.8.0 || ^17.0.2 || ^18.0.0 || ^19.0.0
++    react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
++  peerDependenciesMeta:
++    "@emotion/server":
++      optional: true
++    "@mui/material":
++      optional: true
++  checksum: 10/a2e346bcf7443485ae545ffa7c171632fb591587e8b616ba553bcb321e269bfcdf8524a9252219d30fdfc2062ec47d9a51315f4bd9ad714effea02866b582893
++  languageName: node
++  linkType: hard
++
+ "tss-react@npm:4.9.21":
+   version: 4.9.21
+   resolution: "tss-react@npm:4.9.21"
+@@ -21185,6 +21289,21 @@ __metadata:
+   languageName: node
+   linkType: hard
+
++"tsx@npm:^4.7.2":
++  version: 4.23.15
++  resolution: "tsx@npm:4.23.15"
++  dependencies:
++    esbuild: "npm:~0.28.0"
++    fsevents: "npm:~2.3.3"
++  dependenciesMeta:
++    fsevents:
++      optional: true
++  bin:
++    tsx: dist/cli.mjs
++  checksum: 10/f531aca9143a8ba08cf3053bd403a8b036d7bfffacc83c611486215d8cd41febad754d89f02c0bf92e55b747518b9ea124bfe76b55262b40be850f3ee938e4ff
++  languageName: node
++  linkType: hard
++
+ "tsyringe@npm:^4.10.0":
+   version: 4.10.0
+   resolution: "tsyringe@npm:4.10.0"
+@@ -21335,7 +21454,7 @@ __metadata:
+   languageName: node
+   linkType: hard
+
+-"typescript@npm:^4 || ^5":
++"typescript@npm:^4 || ^5, typescript@npm:^5.9.3":
+   version: 5.9.3
+   resolution: "typescript@npm:5.9.3"
+   bin:
+@@ -21355,7 +21474,7 @@ __metadata:
+   languageName: node
+   linkType: hard
+
+-"typescript@patch:typescript@npm%3A^4 || ^5#optional!builtin<compat/typescript>":
++"typescript@patch:typescript@npm%3A^4 || ^5#optional!builtin<compat/typescript>, typescript@patch:typescript@npm%3A^5.9.3#optional!builtin<compat/typescript>":
+   version: 5.9.3
+   resolution: "typescript@patch:typescript@npm%3A5.9.3#optional!builtin<compat/typescript>::version=5.9.3&hash=5786d5"
+   bin:
+@@ -21787,7 +21906,7 @@ __metadata:
+   languageName: node
+   linkType: hard
+
+-"vary@npm:~1.1.2":
++"vary@npm:^1, vary@npm:~1.1.2":
+   version: 1.1.2
+   resolution: "vary@npm:1.1.2"
+   checksum: 10/31389debef15a480849b8331b220782230b9815a8e0dbb7b9a8369559aed2e9a7800cd904d4371ea74f4c3527db456dc8e7ac5befce5f0d289014dbdf47b2242
